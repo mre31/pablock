@@ -68,7 +68,7 @@ CLI'dan yapılan değişiklikleri canlı olarak gösterir.
   **XChaCha20-Poly1305** (her kayıtta yeni 24 bayt nonce). Parametreler dosyada saklanır.
 - Her şey **yerel**: ağ bağlantısı, bulut, telemetri yok.
 - **Şifreyi unutursan kurtarma yok.** Kasa açılamaz; arka kapı yoktur.
-- Kayıtlar atomik yapılır (geçici dosya → fsync → rename) ve önceki sürüm `vault.json.bak` olarak
+- Kayıtlar atomik yapılır (geçici dosya → fsync → rename) ve önceki sürüm `vault.pablock.bak` olarak
   saklanır. Kasa dosyasını yedeklemek güvenlidir (zaten şifreli); şifre değiştirdikten sonra `.bak`
   bir sonraki kayda kadar eski şifreyle açılır.
 - İzinler: klasör 0700, kasa ve geri yazılan `.env` dosyaları 0600. Geri yükleme `..`, mutlak yollar
@@ -78,7 +78,7 @@ CLI'dan yapılan değişiklikleri canlı olarak gösterir.
 
 ## Kasa konumu
 
-Varsayılan: `~/.local/share/pablock/vault.json` (Linux; diğer sistemlerde platformun veri klasörü).
+Varsayılan: `~/.local/share/pablock/vault.pablock` (Linux; diğer sistemlerde platformun veri klasörü).
 
 ## Ortam değişkenleri
 

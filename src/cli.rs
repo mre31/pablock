@@ -952,7 +952,7 @@ fn cmd_passwd(cli: &Cli) -> anyhow::Result<i32> {
     let pw = new_password(cli, "PABLOCK_NEW_PASSWORD")?;
     v.change_password(&pw)?;
     println!("{} password changed", s.green("✓"));
-    println!("{}", s.dim("note: vault.json.bak still opens with the previous password until the next save"));
+    println!("{}", s.dim("note: vault.pablock.bak still opens with the previous password until the next save"));
     Ok(0)
 }
 

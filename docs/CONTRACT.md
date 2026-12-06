@@ -24,9 +24,9 @@ Running `pablock` with **no arguments**: if stdin is not a TTY (launched from a 
 
 ## Vault file
 
-- Path: `$PABLOCK_VAULT` if set, else `dirs::data_dir()/pablock/vault.json`
-  (Linux `~/.local/share/pablock/vault.json`).
-- Dir 0700, file 0600 (unix). Atomic write: `vault.json.tmp` → fsync → rename; previous file copied to `vault.json.bak` first.
+- Path: `$PABLOCK_VAULT` if set, else `dirs::data_dir()/pablock/vault.pablock`
+  (Linux `~/.local/share/pablock/vault.pablock`).
+- Dir 0700, file 0600 (unix). Atomic write: `vault.pablock.tmp` → fsync → rename; previous file copied to `vault.pablock.bak` first.
 - Format:
 
 ```json

@@ -901,13 +901,52 @@ impl Session {
             ui.add_space(4.0);
             // ---- header
             ui.horizontal(|ui| {
-                let (ir, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
+                let ir = ui.vertical(|ui| {
+                    ui.add_space(12.0);
+                    ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover()).0
+                }).inner;
                 let tex = self.icons.get(ui.ctx(), &proj.id, proj.icon.as_ref());
                 project_icon::avatar(ui.painter(), ir, &proj.name, tex, p);
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
-                    w::text(ui, &proj.name, theme::semibold(24.0), p.gray1000);
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        w::text(ui, &proj.name, theme::semibold(24.0), p.gray1000);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let more = Button::icon_only(Icon::More).secondary().show(ui);
+                        egui::Popup::menu(&more).width(220.0).frame(menu_frame(p)).show(|ui| {
+                            if w::menu_item(ui, Icon::Settings, "Project settings", false).clicked() {
+                                ui.close();
+                                self.tab = 1;
+                            }
+                            if let Some(d) = self.status.as_ref().and_then(|s| s.dir.clone())
+                                && w::menu_item(ui, Icon::Folder, "Open folder", false).clicked()
+                            {
+                                ui.close();
+                                open_in_file_manager(&d);
+                            }
+                            w::separator(ui);
+                            if w::menu_item(ui, Icon::Trash, "Delete project", true).clicked() {
+                                ui.close();
+                                self.modal = Some(Modal::DeleteProject { confirm: String::new() });
+                            }
+                        });
+                        if Button::new("Restore").icon(Icon::Download).show(ui).on_hover_text("Write the stored files into a project folder").clicked() {
+                            self.start_restore(&proj);
+                        }
+                        if Button::new("Save from folder")
+                            .icon(Icon::Upload)
+                            .secondary()
+                            .show(ui)
+                            .on_hover_text("Read .env files from a folder into the vault")
+                            .clicked()
+                        {
+                            let dir = self.status.as_ref().and_then(|s| s.dir.clone());
+                            self.start_import(sh, dir.or_else(|| Some(PathBuf::new())).filter(|d| !d.as_os_str().is_empty()).map(|d| (d, proj.id.clone())));
+                        }
+                    });
+                    });
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         if let Some(r) = proj.remotes.first() {
@@ -930,43 +969,12 @@ impl Session {
                         w::text(ui, &format!("Updated {}", ago(proj.updated_at)), theme::sans(13.0), p.gray900);
                     });
                 });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let more = Button::icon_only(Icon::More).secondary().show(ui);
-                    egui::Popup::menu(&more).width(220.0).frame(menu_frame(p)).show(|ui| {
-                        if w::menu_item(ui, Icon::Settings, "Project settings", false).clicked() {
-                            ui.close();
-                            self.tab = 1;
-                        }
-                        if let Some(d) = self.status.as_ref().and_then(|s| s.dir.clone())
-                            && w::menu_item(ui, Icon::Folder, "Open folder", false).clicked()
-                        {
-                            ui.close();
-                            open_in_file_manager(&d);
-                        }
-                        w::separator(ui);
-                        if w::menu_item(ui, Icon::Trash, "Delete project", true).clicked() {
-                            ui.close();
-                            self.modal = Some(Modal::DeleteProject { confirm: String::new() });
-                        }
-                    });
-                    if Button::new("Restore").icon(Icon::Download).show(ui).on_hover_text("Write the stored files into a project folder").clicked() {
-                        self.start_restore(&proj);
-                    }
-                    if Button::new("Save from folder")
-                        .icon(Icon::Upload)
-                        .secondary()
-                        .show(ui)
-                        .on_hover_text("Read .env files from a folder into the vault")
-                        .clicked()
-                    {
-                        let dir = self.status.as_ref().and_then(|s| s.dir.clone());
-                        self.start_import(sh, dir.or_else(|| Some(PathBuf::new())).filter(|d| !d.as_os_str().is_empty()).map(|d| (d, proj.id.clone())));
-                    }
-                });
             });
             ui.add_space(12.0);
             let before = self.tab;
-            w::tabs(ui, "ptabs", &["Files", "Settings"], &mut self.tab);
+            let mut tab = self.tab;
+            w::segmented(ui, "ptabs", &[("Files", None), ("Settings", None)], &mut tab);
+            self.tab = tab;
             if before != self.tab {
                 self.draft = None;
             }
@@ -980,7 +988,7 @@ impl Session {
 
     fn files_tab(&mut self, ui: &mut Ui, p: &Palette, sh: &mut Shared, proj: &Project) {
         let avail = ui.available_rect_before_wrap();
-        let avail = Rect::from_min_max(avail.min, pos2(avail.right(), avail.bottom() - 24.0));
+        let avail = Rect::from_min_max(avail.min, pos2(avail.right(), avail.bottom() - 32.0));
         ui.allocate_rect(avail, Sense::hover());
         let list_w = 260.0;
         let list_r = Rect::from_min_size(avail.min, vec2(list_w, avail.height()));
@@ -2012,7 +2020,7 @@ impl Session {
                         open_in_file_manager(dir);
                     }
                     ui.add_space(4.0);
-                    w::text(ui, "Back this file up anywhere — it's useless without your password. A previous copy is kept as vault.json.bak.", theme::sans(12.0), p.gray700);
+                    w::text(ui, "Back this file up anywhere — it's useless without your password. A previous copy is kept as vault.pablock.bak.", theme::sans(12.0), p.gray700);
                 
  false } else { Button::new("Done").show(ui).clicked() } });
 

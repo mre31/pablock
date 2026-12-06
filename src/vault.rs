@@ -12,7 +12,8 @@ use crate::error::{Error, Result};
 use crate::model::{EnvFile, MAX_HISTORY, MAX_PATHS, Payload, Project, ProjectSummary, Settings, Version};
 use crate::project;
 
-/// `$PABLOCK_VAULT` if set, else `<data dir>/pablock/vault.json`.
+/// `$PABLOCK_VAULT` if set, else `<data dir>/pablock/vault.pablock`.
+/// A legacy `vault.json` (and its `.bak`) is renamed on first use.
 pub fn default_vault_path() -> PathBuf {
     if let Some(p) = std::env::var_os("PABLOCK_VAULT").filter(|p| !p.is_empty()) {
         return PathBuf::from(p);
@@ -20,7 +21,17 @@ pub fn default_vault_path() -> PathBuf {
     let base = dirs::data_dir()
         .or_else(|| dirs::home_dir().map(|h| h.join(".local").join("share")))
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join("pablock").join("vault.json")
+    let dir = base.join("pablock");
+    let path = dir.join("vault.pablock");
+    let legacy = dir.join("vault.json");
+    if !path.exists() && legacy.is_file() {
+        if fs::rename(&legacy, &path).is_ok() {
+            let _ = fs::rename(dir.join("vault.json.bak"), dir.join("vault.pablock.bak"));
+        } else {
+            return legacy;
+        }
+    }
+    path
 }
 
 pub fn vault_exists(path: &Path) -> bool {
