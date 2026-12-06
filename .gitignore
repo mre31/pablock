@@ -1,10 +1,4 @@
-node_modules/
-dist/
-target/
-*.local
-.env*
-!.env.example
-.pnpm-store/
-artifacts/
-*.tsbuildinfo
-src-tauri/gen/
+/target
+*.log
+.env
+.env.*

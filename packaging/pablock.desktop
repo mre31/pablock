@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=pablock
+GenericName=Env Vault
+Comment=Encrypted per-project vault for .env files
+Exec=pablock ui
+Icon=pablock
+Terminal=false
+Categories=Utility;Security;Development;
+Keywords=env;dotenv;secrets;vault;password;
+StartupWMClass=pablock
