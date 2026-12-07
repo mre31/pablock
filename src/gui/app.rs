@@ -902,8 +902,8 @@ impl Session {
             // ---- header
             ui.horizontal(|ui| {
                 let ir = ui.vertical(|ui| {
-                    ui.add_space(12.0);
-                    ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover()).0
+                    ui.add_space(19.0);
+                    ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover()).0
                 }).inner;
                 let tex = self.icons.get(ui.ctx(), &proj.id, proj.icon.as_ref());
                 project_icon::avatar(ui.painter(), ir, &proj.name, tex, p);
