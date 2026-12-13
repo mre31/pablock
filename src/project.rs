@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use crate::error::{Error, Result};
 use crate::model::{MAX_ICON_BYTES, MAX_PATHS, Project, ProjectIcon};
@@ -443,6 +444,54 @@ pub fn restore_to_dir(
     remember_path(p, &base);
     refresh_icon(p, &base);
     Ok(report)
+}
+
+// ---------------------------------------------------------------- clone
+
+/// URLs to try for a stored remote, in order. Remotes are kept as `host/path`,
+/// so the transport is unknown: HTTPS first, then SSH.
+pub fn clone_urls(remote: &str) -> Vec<String> {
+    let r = normalize_remote(remote);
+    if Path::new(&r).is_absolute() {
+        return vec![remote.trim().to_string()];
+    }
+    match r.split_once('/') {
+        Some((host, path)) if !host.is_empty() && !host.starts_with('-') && !path.is_empty() => {
+            vec![format!("https://{host}/{path}.git"), format!("git@{host}:{path}.git")]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// `git clone` the repository behind `remote` into `dest`, which must be missing
+/// or empty. Never prompts: credentials come from the user's git / ssh setup.
+pub fn clone_repo(remote: &str, dest: &Path) -> Result<()> {
+    if !dest.is_absolute() {
+        return Err(Error::Invalid(format!("not an absolute path: {}", dest.display())));
+    }
+    if fs::read_dir(dest).is_ok_and(|mut d| d.next().is_some()) {
+        return Err(Error::Invalid(format!("folder is not empty: {}", dest.display())));
+    }
+    let mut errors = Vec::new();
+    for url in clone_urls(remote) {
+        let mut cmd = Command::new("git");
+        cmd.args(["clone", "--quiet", "--"]).arg(&url).arg(dest);
+        cmd.stdin(Stdio::null()).env("GIT_TERMINAL_PROMPT", "0");
+        if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+            cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+        }
+        let out = cmd.output().map_err(|e| Error::Invalid(format!("cannot run git: {e}")))?;
+        if out.status.success() {
+            return Ok(());
+        }
+        let err = String::from_utf8_lossy(&out.stderr);
+        let line = err.lines().find(|l| l.starts_with("fatal:") || l.contains("denied")).unwrap_or("clone failed");
+        errors.push(format!("{url}: {line}"));
+    }
+    if errors.is_empty() {
+        errors.push(format!("cannot build a clone URL from \"{remote}\""));
+    }
+    Err(Error::Invalid(errors.join("\n")))
 }
 
 // ---------------------------------------------------------------- icons

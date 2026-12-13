@@ -125,6 +125,7 @@ fn snapshots() {
     shoot("04-main-light", false, TestScreen::Main, Some(open()));
     shoot("05-raw-dark", true, TestScreen::Raw, Some(open()));
     shoot("06-restore-dark", true, TestScreen::Restore, Some(open()));
+    shoot("11-clone-dark", true, TestScreen::Clone, Some(open()));
     shoot("07-settings-tab-light", false, TestScreen::ProjectSettings, Some(open()));
     shoot("08-history-dark", true, TestScreen::History, Some(open()));
     shoot("10-import-light", false, TestScreen::Import, Some(open()));

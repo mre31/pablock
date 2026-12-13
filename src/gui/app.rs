@@ -14,7 +14,7 @@ use egui::{
 use pablock::envparse::parse_env;
 use pablock::error::Error as VaultError;
 use pablock::model::{Project, ProjectSummary};
-use pablock::project::{
+use pablock::project::{clone_repo, 
     Detected, FileStatus, SyncState, detect_project, find_root, restore_to_dir, save_dir_to_vault,
     sync_status,
 };
@@ -128,6 +128,7 @@ enum Nav {
 enum Modal {
     Import(ImportState),
     Restore(RestoreState),
+    Clone(CloneState),
     NewProject { name: String },
     NewFile { path: String, error: Option<String> },
     RenameFile { from: String, to: String, error: Option<String> },
@@ -150,6 +151,14 @@ struct RestoreState {
     dir: Option<PathBuf>,
     files: Vec<(String, SyncState, bool)>,
     overwrite: bool,
+}
+
+struct CloneState {
+    project: String,
+    remote: String,
+    dest: Option<PathBuf>,
+    error: Option<String>,
+    job: Option<Receiver<Result<(), String>>>,
 }
 
 #[derive(Default)]
@@ -492,6 +501,10 @@ impl Session {
 
     /// Returns true when the session should auto-lock.
     fn tick(&mut self, ctx: &egui::Context, sh: &mut Shared) -> bool {
+        // a running clone must not be cut off by auto-lock
+        if matches!(&self.modal, Some(Modal::Clone(c)) if c.job.is_some()) {
+            self.last_activity = Instant::now();
+        }
         let active = ctx.input(|i| !i.events.is_empty() || i.pointer.delta() != egui::Vec2::ZERO);
         if active {
             self.last_activity = Instant::now();
@@ -914,6 +927,7 @@ impl Session {
                     ui.horizontal(|ui| {
                         w::text(ui, &proj.name, theme::semibold(24.0), p.gray1000);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let clonable = !proj.remotes.is_empty() && self.status.as_ref().is_some_and(|s| s.dir.is_none());
                         let more = Button::icon_only(Icon::More).secondary().show(ui);
                         egui::Popup::menu(&more).width(220.0).frame(menu_frame(p)).show(|ui| {
                             if w::menu_item(ui, Icon::Settings, "Project settings", false).clicked() {
@@ -926,24 +940,36 @@ impl Session {
                                 ui.close();
                                 open_in_file_manager(&d);
                             }
+                            if clonable && w::menu_item(ui, Icon::Upload, "Save from folder", false).clicked() {
+                                ui.close();
+                                self.save_from_folder(sh, &proj);
+                            }
                             w::separator(ui);
                             if w::menu_item(ui, Icon::Trash, "Delete project", true).clicked() {
                                 ui.close();
                                 self.modal = Some(Modal::DeleteProject { confirm: String::new() });
                             }
                         });
-                        if Button::new("Restore").icon(Icon::Download).show(ui).on_hover_text("Write the stored files into a project folder").clicked() {
-                            self.start_restore(&proj);
-                        }
-                        if Button::new("Save from folder")
-                            .icon(Icon::Upload)
-                            .secondary()
-                            .show(ui)
-                            .on_hover_text("Read .env files from a folder into the vault")
-                            .clicked()
-                        {
-                            let dir = self.status.as_ref().and_then(|s| s.dir.clone());
-                            self.start_import(sh, dir.or_else(|| Some(PathBuf::new())).filter(|d| !d.as_os_str().is_empty()).map(|d| (d, proj.id.clone())));
+                        if clonable {
+                            if Button::new("Clone").icon(Icon::Git).show(ui).on_hover_text("git clone the repository and write the stored files into it").clicked() {
+                                self.start_clone(&proj);
+                            }
+                            if Button::new("Restore").icon(Icon::Download).secondary().show(ui).on_hover_text("Write the stored files into a project folder").clicked() {
+                                self.start_restore(&proj);
+                            }
+                        } else {
+                            if Button::new("Restore").icon(Icon::Download).show(ui).on_hover_text("Write the stored files into a project folder").clicked() {
+                                self.start_restore(&proj);
+                            }
+                            if Button::new("Save from folder")
+                                .icon(Icon::Upload)
+                                .secondary()
+                                .show(ui)
+                                .on_hover_text("Read .env files from a folder into the vault")
+                                .clicked()
+                            {
+                                self.save_from_folder(sh, &proj);
+                            }
                         }
                     });
                     });
@@ -1593,6 +1619,18 @@ impl Session {
         self.modal = Some(Modal::Import(ImportState { detected, target, name, files }));
     }
 
+    fn save_from_folder(&mut self, sh: &mut Shared, proj: &Project) {
+        let dir = self.status.as_ref().and_then(|s| s.dir.clone());
+        self.start_import(sh, dir.map(|d| (d, proj.id.clone())));
+    }
+
+    fn start_clone(&mut self, proj: &Project) {
+        let Some(remote) = proj.remotes.first().cloned() else { return };
+        // back to where it used to live
+        let dest = proj.paths.iter().map(PathBuf::from).find(|d| d.is_absolute());
+        self.modal = Some(Modal::Clone(CloneState { project: proj.id.clone(), remote, dest, error: None, job: None }));
+    }
+
     fn start_restore(&mut self, proj: &Project) {
         let dir = proj.paths.iter().map(PathBuf::from).find(|d| d.is_dir());
         let mut st = RestoreState { project: proj.id.clone(), dir: None, files: vec![], overwrite: false };
@@ -1976,6 +2014,84 @@ impl Session {
                 }
             }
 
+            Modal::Clone(st) => {
+                let done = st.job.as_ref().and_then(|rx| match rx.try_recv() {
+                    Ok(r) => Some(r),
+                    Err(mpsc::TryRecvError::Empty) => None,
+                    Err(mpsc::TryRecvError::Disconnected) => Some(Err("Clone stopped unexpectedly.".into())),
+                });
+                let finished = match done {
+                    Some(Ok(())) => {
+                        st.job = None;
+                        true
+                    }
+                    Some(Err(e)) => {
+                        st.job = None;
+                        st.error = Some(e);
+                        false
+                    }
+                    None => false,
+                };
+                let busy = st.job.is_some();
+                let mut go = false;
+                let mut pick = false;
+                let r = modal_shell(ctx, p, "clone", "Clone repository", Some("Clone the project and write the stored .env files into it."), 560.0, |ui, footer| { if !footer {
+                    label(ui, p, "Repository");
+                    w::text_trunc(ui, &st.remote, theme::mono(13.0), p.gray1000);
+                    ui.add_space(8.0);
+                    label(ui, p, "Folder");
+                    ui.horizontal(|ui| {
+                        match &st.dest {
+                            Some(d) => w::text(ui, &short_path(&d.display().to_string()), theme::mono(13.0), p.gray1000),
+                            None => w::text(ui, "No folder selected", theme::sans(13.0), p.gray700),
+                        };
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            pick = Button::new("Change").secondary().enabled(!busy).show(ui).clicked();
+                        });
+                    });
+                    if busy {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Spinner::new().size(14.0));
+                            w::text(ui, "Cloning…", theme::sans(13.0), p.gray900);
+                        });
+                    }
+                    if let Some(e) = &st.error {
+                        ui.add(egui::Label::new(RichText::new(e).font(theme::sans(13.0)).color(p.red900)).wrap());
+                    }
+                false } else {
+                    go = Button::new("Clone").icon(Icon::Git).enabled(st.dest.is_some() && !busy).show(ui).clicked();
+                    Button::new("Cancel").secondary().enabled(!busy).show(ui).clicked()
+                 } });
+                if finished {
+                    let (id, dir) = (st.project.clone(), st.dest.clone().unwrap_or_default());
+                    // the vault copy wins over anything committed in the repository
+                    match self.mutate(sh, |v| restore_to_dir(v, &id, &dir, true, None)) {
+                        Some(rep) => sh.toast(Tone::Green, format!("Cloned and restored {} file(s)", rep.written.len() + rep.unchanged.len())),
+                        None => sh.toast(Tone::Amber, "Cloned, but the files weren't restored. Use Restore."),
+                    }
+                    keep = false;
+                } else if pick {
+                    // the repository goes into a new folder inside the chosen one
+                    if let Some(parent) = rfd::FileDialog::new().set_title("Choose where to clone the project").pick_folder() {
+                        let name = st.dest.as_ref().and_then(|d| d.file_name().map(|n| n.to_os_string()))
+                            .unwrap_or_else(|| st.remote.rsplit('/').next().unwrap_or("project").into());
+                        st.dest = Some(parent.join(name));
+                        st.error = None;
+                    }
+                } else if go {
+                    let (tx, rx) = mpsc::channel();
+                    let (remote, dest, ctx) = (st.remote.clone(), st.dest.clone().unwrap(), ctx.clone());
+                    std::thread::spawn(move || {
+                        let _ = tx.send(clone_repo(&remote, &dest).map_err(|e| e.to_string()));
+                        ctx.request_repaint();
+                    });
+                    st.job = Some(rx);
+                    st.error = None;
+                } else if !busy {
+                    keep = !(r || esc);
+                }
+            }
+
             Modal::Settings(st) => {
                 let mut minutes = self.vault.settings().auto_lock_minutes;
                 let mut change_pw = false;
@@ -2331,6 +2447,7 @@ pub enum TestScreen {
     Main,
     Raw,
     Restore,
+    Clone,
     ProjectSettings,
     History,
     Import,
@@ -2355,6 +2472,11 @@ impl PablockApp {
                     TestScreen::Restore => {
                         let p = s.project().cloned().unwrap();
                         s.start_restore(&p);
+                    }
+                    TestScreen::Clone => {
+                        let p = s.vault.find("billing-service").unwrap().clone();
+                        s.select_project(Some(p.id.clone()));
+                        s.start_clone(&p);
                     }
                     TestScreen::History => s.modal = Some(Modal::History { path: ".env".into(), sel: 0 }),
                     TestScreen::Import => {

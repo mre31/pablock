@@ -16,6 +16,6 @@ pub use project::{
     Detected, FileStatus, LocalFile, RestoreReport, SyncState, detect_project, find_icon, find_root,
     load_icon_file, refresh_icon,
     normalize_remote, read_git_remote, restore_to_dir, save_dir_to_vault, scan_env_files,
-    sync_status,
+    sync_status, clone_repo, clone_urls,
 };
 pub use vault::{ProjectPatch, Vault, default_vault_path, vault_exists};

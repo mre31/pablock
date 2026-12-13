@@ -72,6 +72,12 @@ pub enum Cmd {
         #[arg(long, value_name = "FILE")]
         only: Vec<String>,
     },
+    /// Clone a project's git repository back and restore its env files
+    Clone {
+        project: String,
+        /// Target directory (default: where the project was last seen)
+        dir: Option<PathBuf>,
+    },
     /// List projects in the vault
     #[command(alias = "ls")]
     List,
@@ -331,6 +337,7 @@ pub fn run(cli: Cli) -> anyhow::Result<i32> {
         Cmd::Restore { dir, project, force, only } => {
             cmd_restore(&cli, dir.as_deref(), project.as_deref(), *force, only)
         }
+        Cmd::Clone { project, dir } => cmd_clone(&cli, project, dir.as_deref()),
         Cmd::List => cmd_list(&cli),
         Cmd::Show { project, file } => cmd_show(&cli, project, file.as_deref()),
         Cmd::Edit { project, file } => cmd_edit(&cli, project, file.as_deref()),
@@ -561,6 +568,30 @@ fn cmd_restore(
     if all.is_empty() {
         println!("  {}", s.dim("project has no files"));
     }
+    Ok(0)
+}
+
+fn cmd_clone(cli: &Cli, proj: &str, dir: Option<&Path>) -> anyhow::Result<i32> {
+    let s = Style::stdout();
+    let mut v = open_vault(cli)?;
+    let id = resolve_project(&v, proj)?;
+    let p = project(&v, &id);
+    let Some(remote) = p.remotes.first().cloned() else {
+        bail!("{} has no git remote", p.name);
+    };
+    let dest = match dir {
+        Some(d) => clean(&cwd()?.join(d)),
+        None => match p.paths.iter().map(PathBuf::from).find(|d| d.is_absolute()) {
+            Some(d) => d,
+            None => bail!("no known folder for {} — pass one: `pablock clone {proj} DIR`", p.name),
+        },
+    };
+    println!("cloning {remote} into {}", dest.display());
+    project::clone_repo(&remote, &dest)?;
+    // the vault copy wins over anything committed in the repository
+    let report = project::restore_to_dir(&mut v, &id, &dest, true, None)?;
+    v.save()?;
+    println!("{} restored {}", s.green("✓"), plural(report.written.len() + report.unchanged.len(), "file"));
     Ok(0)
 }
 

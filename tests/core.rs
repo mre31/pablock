@@ -518,6 +518,25 @@ fn summaries_sorted_by_update() {
 }
 
 #[test]
+fn clone_urls_and_clone_into_missing_folder() {
+    use pablock::project::{clone_repo, clone_urls};
+    assert_eq!(
+        clone_urls("github.com/acme/web"),
+        ["https://github.com/acme/web.git", "git@github.com:acme/web.git"]
+    );
+    assert!(clone_urls("nonsense").is_empty());
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let ok = std::process::Command::new("git").args(["init", "--quiet"]).arg(&src).status().unwrap();
+    assert!(ok.success());
+    let dest = tmp.path().join("gone/deeper/web");
+    clone_repo(src.to_str().unwrap(), &dest).unwrap();
+    assert!(dest.join(".git").is_dir());
+    assert!(clone_repo(src.to_str().unwrap(), &dest).is_err(), "non-empty folder is refused");
+}
+
+#[test]
 fn icon_detection_prefers_root_then_web_members_and_respects_lock() {
     use pablock::project::{find_icon, refresh_icon};
     let tmp = tempfile::tempdir().unwrap();

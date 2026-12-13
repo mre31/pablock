@@ -37,6 +37,7 @@ pablock save                      # .env, .env.local, apps/api/.env ... kasaya
 git clone git@github.com:acme/web.git && cd web
 pablock restore                   # dosyaları geri yazar; farklı olanları atlar
 pablock restore -f                # farklı olanların üzerine yazar
+pablock clone web                 # silinen repoyu eski yerine klonlar, env'leri yazar
 
 pablock list                      # projeler tablosu
 pablock show web                  # proje detayı;  pablock show web .env → içerik
